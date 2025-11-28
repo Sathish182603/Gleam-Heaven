@@ -12,7 +12,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
 import Navigation from '@/components/Navigation';
 import Footer from '@/components/Footer';
-import { TrendingUp, TrendingDown, Plus, Edit, Trash2, Package, Upload } from 'lucide-react';
+import { TrendingUp, TrendingDown, Plus, Edit, Trash2, Package, Upload, Image as ImageIcon } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 interface MetalRate {
   id: string;
@@ -35,6 +36,17 @@ interface Product {
   updated_at: string;
 }
 
+interface PricingSetting {
+  id: string;
+  setting_name: string;
+  setting_value: number;
+  setting_type: string;
+  description: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 interface CustomDesignRequest {
   id: string;
   user_id: string;
@@ -51,6 +63,7 @@ interface CustomDesignRequest {
   estimated_completion_date: string | null;
   created_at: string;
   updated_at: string;
+  reference_photo_urls?: string[] | null;
   profiles?: {
     display_name: string | null;
     email: string | null;
@@ -66,6 +79,7 @@ const Admin = () => {
   const [loading, setLoading] = useState(true);
   const [metalRates, setMetalRates] = useState<MetalRate[]>([]);
   const [newRates, setNewRates] = useState({ gold: '', silver: '' });
+  const [discountRates, setDiscountRates] = useState({ regular: '', special: '' });
   
   // Product management state
   const [products, setProducts] = useState<Product[]>([]);
@@ -80,6 +94,14 @@ const Admin = () => {
   const [loadingRequests, setLoadingRequests] = useState(false);
   const [dbHealthStatus, setDbHealthStatus] = useState<'unknown' | 'healthy' | 'needs_migration' | 'permission_error'>('unknown');
   const [requestsError, setRequestsError] = useState<string | null>(null);
+  
+  // Pricing Settings state
+  const [pricingSettings, setPricingSettings] = useState<PricingSetting[]>([]);
+  const [editingPricing, setEditingPricing] = useState<PricingSetting | null>(null);
+  const [loadingPricing, setLoadingPricing] = useState(false);
+  // Photo preview state for custom requests
+  const [photoPreviewOpen, setPhotoPreviewOpen] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<{ urls: string[]; title: string; hint?: string } | null>(null);
   const [productForm, setProductForm] = useState({
     name: '',
     description: '',
@@ -95,6 +117,7 @@ const Admin = () => {
       checkAdminStatus();
       fetchMetalRates();
       fetchProducts();
+      fetchPricingSettings();
       checkDatabaseHealth().then((status) => {
         if (status === 'healthy') {
           fetchCustomRequests();
@@ -133,20 +156,85 @@ const Admin = () => {
     }
   };
 
+  // Extract image URLs from request text fields
+  const extractPhotoUrls = (request: CustomDesignRequest): string[] => {
+    const fromColumn = Array.isArray((request as any).reference_photo_urls)
+      ? ((request as any).reference_photo_urls as string[])
+      : [];
+    const text = [request.special_requirements, request.description, request.admin_notes]
+      .filter(Boolean)
+      .join('\n');
+    const urls = new Set<string>();
+    // Broad URL matcher; we'll try to render and fall back gracefully on error
+    const urlRegex = /(https?:\/\/[^\s)]+)(?=[\s)|]|$)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = urlRegex.exec(text)) !== null) {
+      const raw = m[1];
+      const cleaned = raw.replace(/[),.\]]+$/, '');
+      urls.add(cleaned);
+    }
+    fromColumn.forEach((u) => urls.add(u));
+    return Array.from(urls);
+  };
+
+  // Remove URLs (and our reference photos label) from a text block for cleaner display
+  const stripUrlsFromText = (text?: string | null): string => {
+    if (!text) return '';
+    return text
+      .replace(/https?:\/\/[^\s)]+/gi, '')
+      .replace(/📸\s*Reference Photos\s*\(public\)\s*:/gi, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  };
+
+  const openPhotoPreview = (request: CustomDesignRequest) => {
+    const urls = extractPhotoUrls(request);
+    if (urls.length === 0) {
+      setPhotoPreview({
+        urls: [],
+        title: `${request.design_type} – Reference Photos`,
+        hint: 'No direct image URLs found. The request may only include file names in text. Ask the customer to paste image links, or enable storage uploads.',
+      });
+    } else {
+      setPhotoPreview({ urls, title: `${request.design_type} – Reference Photos` });
+    }
+    setPhotoPreviewOpen(true);
+  };
+
   const fetchMetalRates = async () => {
     const { data } = await supabase
-      .from('metal_rates')
+      .from('pricing_settings')
       .select('*')
-      .order('metal_type');
+      .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram', 'regular_discount_rate', 'special_discount_rate'])
+      .order('setting_name');
     
     if (data) {
-      setMetalRates(data);
-      const goldRate = data.find(rate => rate.metal_type === 'gold');
-      const silverRate = data.find(rate => rate.metal_type === 'silver');
+      // Convert pricing_settings data to MetalRate format for compatibility
+      const metalRatesData = data
+        .filter(setting => setting.setting_name.includes('_rate_per_gram'))
+        .map(setting => ({
+          id: setting.id,
+          metal_type: setting.setting_name.replace('_rate_per_gram', ''),
+          rate_per_gram: setting.setting_value,
+          updated_at: setting.updated_at
+        }));
+      
+      setMetalRates(metalRatesData);
+      const goldRate = metalRatesData.find(rate => rate.metal_type === 'gold');
+      const silverRate = metalRatesData.find(rate => rate.metal_type === 'silver');
+      
+      // Load discount rates
+      const regularDiscountSetting = data.find(setting => setting.setting_name === 'regular_discount_rate');
+      const specialDiscountSetting = data.find(setting => setting.setting_name === 'special_discount_rate');
       
       setNewRates({
         gold: goldRate?.rate_per_gram.toString() || '',
         silver: silverRate?.rate_per_gram.toString() || '',
+      });
+      
+      setDiscountRates({
+        regular: regularDiscountSetting?.setting_value.toString() || '',
+        special: specialDiscountSetting?.setting_value.toString() || '',
       });
     }
   };
@@ -214,14 +302,7 @@ const Admin = () => {
       // If basic query works, try the full query with joins
       const { data, error } = await supabase
         .from('custom_design_requests')
-        .select(`
-          *,
-          profiles (
-            display_name,
-            email,
-            avatar_url
-          )
-        `)
+        .select('*')
         .order('created_at', { ascending: false });
       
       if (error) {
@@ -238,19 +319,58 @@ const Admin = () => {
         }
         
         if (fallbackData) {
-          console.warn('Using fallback query without profiles join');
-          setCustomRequests(fallbackData as unknown as CustomDesignRequest[]);
-          toast({
-            title: "Partial Data Loaded",
-            description: "Custom requests loaded but user profile information is not available.",
-            variant: "default"
-          });
+          console.warn('Using fallback query without profiles join; enriching profiles via secondary query');
+          // Enrich with profiles by separate query
+          const userIds = (fallbackData as any[])
+            .map(r => r.user_id)
+            .filter((v, i, a) => v && a.indexOf(v) === i);
+          let profileMap: Record<string, { display_name: string | null; email: string | null; avatar_url: string | null }> = {};
+          if (userIds.length > 0) {
+            const { data: profilesData } = await supabase
+              .from('profiles')
+              .select('user_id, display_name, email, avatar_url')
+              .in('user_id', userIds);
+            (profilesData || []).forEach((p: any) => {
+              profileMap[p.user_id] = {
+                display_name: p.display_name ?? null,
+                email: p.email ?? null,
+                avatar_url: p.avatar_url ?? null,
+              };
+            });
+          }
+          const enriched = (fallbackData as any[]).map(r => ({
+            ...r,
+            profiles: profileMap[r.user_id] ?? null,
+          }));
+          setCustomRequests(enriched as unknown as CustomDesignRequest[]);
         }
         return;
       }
       
       if (data) {
-        setCustomRequests(data as unknown as CustomDesignRequest[]);
+        // Attempt to enrich with profiles via secondary query if missing
+        const userIds = (data as any[])
+          .map(r => r.user_id)
+          .filter((v, i, a) => v && a.indexOf(v) === i);
+        let profileMap: Record<string, { display_name: string | null; email: string | null; avatar_url: string | null }> = {};
+        if (userIds.length > 0) {
+          const { data: profilesData } = await supabase
+            .from('profiles')
+            .select('user_id, display_name, email, avatar_url')
+            .in('user_id', userIds);
+          (profilesData || []).forEach((p: any) => {
+            profileMap[p.user_id] = {
+              display_name: p.display_name ?? null,
+              email: p.email ?? null,
+              avatar_url: p.avatar_url ?? null,
+            };
+          });
+        }
+        const enriched = (data as any[]).map(r => ({
+          ...r,
+          profiles: r.profiles ?? profileMap[r.user_id] ?? null,
+        }));
+        setCustomRequests(enriched as unknown as CustomDesignRequest[]);
         setDbHealthStatus('healthy');
         setRequestsError(null);
       }
@@ -583,41 +703,414 @@ Check the console now for the complete SQL script!`);
     }
   };
 
+  const syncExistingProducts = async () => {
+    if (!user || !isAdmin) return;
+    
+    try {
+      // Get current metal rates from pricing_settings
+      const { data: pricingSettings } = await supabase
+        .from('pricing_settings')
+        .select('*')
+        .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram']);
+      
+      if (!pricingSettings || pricingSettings.length === 0) {
+        toast({
+          title: "Error",
+          description: "No metal rates found. Please set metal rates first.",
+          variant: "destructive",
+        });
+        return;
+      }
+      
+      const goldSetting = pricingSettings.find(s => s.setting_name === 'gold_rate_per_gram');
+      const silverSetting = pricingSettings.find(s => s.setting_name === 'silver_rate_per_gram');
+      
+      let totalUpdated = 0;
+      
+      if (goldSetting) {
+        const { data: goldProducts } = await supabase
+          .from('products')
+          .update({ price_per_gram: goldSetting.setting_value })
+          .eq('metal_type', 'gold')
+          .select('*');
+        totalUpdated += goldProducts?.length || 0;
+      }
+      
+      if (silverSetting) {
+        const { data: silverProducts } = await supabase
+          .from('products')
+          .update({ price_per_gram: silverSetting.setting_value })
+          .eq('metal_type', 'silver')
+          .select('*');
+        totalUpdated += silverProducts?.length || 0;
+      }
+      
+      toast({
+        title: "🔄 Products Synchronized!",
+        description: `Successfully updated ${totalUpdated} existing products with current metal rates.`,
+        duration: 6000,
+      });
+      
+      fetchProducts();
+    } catch (error) {
+      console.error('Error syncing products:', error);
+      toast({
+        title: "Error",
+        description: "Failed to sync existing products",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const debugCurrentState = async () => {
+    try {
+      console.log('=== DEBUGGING CURRENT STATE ===');
+      
+      // Check pricing settings
+      const { data: pricingSettings } = await supabase
+        .from('pricing_settings')
+        .select('*')
+        .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram']);
+      console.log('Current pricing settings:', pricingSettings);
+      
+      // Check products
+      const { data: products } = await supabase
+        .from('products')
+        .select('name, metal_type, price_per_gram, weight_grams')
+        .limit(10);
+      console.log('Current products (first 10):', products);
+      
+      toast({
+        title: "Debug Info",
+        description: "Check console for current state details",
+        duration: 3000,
+      });
+    } catch (error) {
+      console.error('Debug error:', error);
+    }
+  };
+
+  const forceUpdateAllProducts = async () => {
+    if (!user || !isAdmin) return;
+    
+    try {
+      console.log('Starting force update of all products...');
+      
+      // Step 1: Get current metal rates from pricing_settings
+      const { data: pricingData, error: fetchError } = await supabase
+        .from('pricing_settings')
+        .select('setting_name, setting_value')
+        .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram']);
+      
+      if (fetchError) {
+        console.error('Error fetching pricing settings:', fetchError);
+        throw fetchError;
+      }
+      
+      console.log('Current pricing settings:', pricingData);
+      
+      if (!pricingData || pricingData.length === 0) {
+        toast({
+          title: "Error",
+          description: "No metal rates found in pricing settings. Please set rates first.",
+          variant: "destructive",
+        });
+        return;
+      }
+      
+      const goldSetting = pricingData.find(s => s.setting_name === 'gold_rate_per_gram');
+      const silverSetting = pricingData.find(s => s.setting_name === 'silver_rate_per_gram');
+      
+      console.log('Gold setting:', goldSetting);
+      console.log('Silver setting:', silverSetting);
+      
+      let totalUpdated = 0;
+      
+      // Step 2: Get all products first to see current state
+      const { data: allProducts, error: productsError } = await supabase
+        .from('products')
+        .select('id, name, metal_type, price_per_gram');
+        
+      if (productsError) {
+        console.error('Error fetching products:', productsError);
+        throw productsError;
+      }
+      
+      console.log('Current products:', allProducts);
+      
+      // Step 3: Update gold products
+      if (goldSetting) {
+        const goldProducts = allProducts?.filter(p => p.metal_type === 'gold') || [];
+        console.log(`Updating ${goldProducts.length} gold products to rate ${goldSetting.setting_value}`);
+        
+        const { data: updatedGold, error: goldError } = await supabase
+          .from('products')
+          .update({ price_per_gram: goldSetting.setting_value })
+          .eq('metal_type', 'gold')
+          .select('*');
+          
+        if (goldError) {
+          console.error('Error updating gold products:', goldError);
+        } else {
+          console.log('Updated gold products:', updatedGold);
+          totalUpdated += updatedGold?.length || 0;
+        }
+      }
+      
+      // Step 4: Update silver products
+      if (silverSetting) {
+        const silverProducts = allProducts?.filter(p => p.metal_type === 'silver') || [];
+        console.log(`Updating ${silverProducts.length} silver products to rate ${silverSetting.setting_value}`);
+        
+        const { data: updatedSilver, error: silverError } = await supabase
+          .from('products')
+          .update({ price_per_gram: silverSetting.setting_value })
+          .eq('metal_type', 'silver')
+          .select('*');
+          
+        if (silverError) {
+          console.error('Error updating silver products:', silverError);
+        } else {
+          console.log('Updated silver products:', updatedSilver);
+          totalUpdated += updatedSilver?.length || 0;
+        }
+      }
+      
+      toast({
+        title: "🚀 Force Update Complete!",
+        description: `Successfully force-updated ${totalUpdated} products. Gold: ₹${goldSetting?.setting_value || 0}/gram, Silver: ₹${silverSetting?.setting_value || 0}/gram`,
+        duration: 8000,
+      });
+      
+      // Refresh products display
+      fetchProducts();
+      
+    } catch (error) {
+      console.error('Error in force update:', error);
+      toast({
+        title: "Error",
+        description: `Failed to force update products: ${error.message}`,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const emergencyFixOldProducts = async () => {
+    if (!user || !isAdmin) return;
+    
+    try {
+      console.log('🚨 EMERGENCY FIX: Updating all old products with correct rates...');
+      
+      // Step 1: Update ALL gold products to ₹5500/gram (current correct rate)
+      const { data: goldUpdate, error: goldError } = await supabase
+        .from('products')
+        .update({ 
+          price_per_gram: 5500,  // Correct gold rate
+          updated_at: new Date().toISOString()
+        })
+        .eq('metal_type', 'gold')
+        .select('id, name, price_per_gram');
+      
+      if (goldError) throw goldError;
+      
+      // Step 2: Update ALL silver products to ₹80/gram (current correct rate)
+      const { data: silverUpdate, error: silverError } = await supabase
+        .from('products')
+        .update({ 
+          price_per_gram: 80,  // Correct silver rate
+          updated_at: new Date().toISOString()
+        })
+        .eq('metal_type', 'silver')
+        .select('id, name, price_per_gram');
+      
+      if (silverError) throw silverError;
+      
+      const totalFixed = (goldUpdate?.length || 0) + (silverUpdate?.length || 0);
+      
+      console.log(`✅ FIXED ${goldUpdate?.length || 0} gold products to ₹5500/gram`);
+      console.log(`✅ FIXED ${silverUpdate?.length || 0} silver products to ₹80/gram`);
+      
+      toast({
+        title: "🚨 EMERGENCY FIX COMPLETE!",
+        description: `FIXED ${totalFixed} old products! Gold: ${goldUpdate?.length || 0} products updated to ₹5,500/gram | Silver: ${silverUpdate?.length || 0} products updated to ₹80/gram. Check collections now!`,
+        duration: 10000,
+      });
+      
+      // Refresh data
+      await fetchProducts();
+      
+    } catch (error) {
+      console.error('💥 Emergency fix failed:', error);
+      toast({
+        title: "💥 Emergency Fix Failed",
+        description: `Error: ${error.message}`,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const updateDiscountRates = async () => {
+    if (!user || !isAdmin) return;
+    
+    try {
+      console.log('🏷️ Updating discount rates...');
+      let updatedSettings = 0;
+      
+      if (discountRates.regular) {
+        const { error: regularError } = await supabase
+          .from('pricing_settings')
+          .upsert({
+            setting_name: 'regular_discount_rate',
+            setting_value: parseFloat(discountRates.regular),
+            setting_type: 'percentage',
+            description: 'Regular discount percentage applied to all products',
+            is_active: true,
+            updated_at: new Date().toISOString()
+          });
+          
+        if (regularError) throw regularError;
+        updatedSettings++;
+      }
+      
+      if (discountRates.special) {
+        const { error: specialError } = await supabase
+          .from('pricing_settings')
+          .upsert({
+            setting_name: 'special_discount_rate',
+            setting_value: parseFloat(discountRates.special),
+            setting_type: 'percentage',
+            description: 'Special discount percentage for promotional offers',
+            is_active: true,
+            updated_at: new Date().toISOString()
+          });
+          
+        if (specialError) throw specialError;
+        updatedSettings++;
+      }
+      
+      toast({
+        title: "🏷️ Discount Rates Updated!",
+        description: `Successfully updated ${updatedSettings} discount settings. Regular: ${discountRates.regular || 0}%, Special: ${discountRates.special || 0}%. Check collections to see discounted prices!`,
+        duration: 8000,
+      });
+      
+      // Reset form and refresh data
+      setDiscountRates({ regular: '', special: '' });
+      await fetchMetalRates();
+      
+    } catch (error) {
+      console.error('❌ Error updating discount rates:', error);
+      toast({
+        title: "Error",
+        description: `Failed to update discount rates: ${error.message}`,
+        variant: "destructive",
+      });
+    }
+  };
+
   const updateRates = async () => {
     if (!user || !isAdmin) return;
     
     try {
+      console.log('🚀 Starting rate update process...');
+      let updatedCount = 0;
+      
       if (newRates.gold) {
-        await supabase
-          .from('metal_rates')
+        console.log(`Updating gold rate to: ${newRates.gold}`);
+        
+        // Upsert gold rate in pricing_settings (creates if missing)
+        const { error: goldSettingError } = await supabase
+          .from('pricing_settings')
+          .upsert({ 
+            setting_name: 'gold_rate_per_gram',
+            setting_value: parseFloat(newRates.gold),
+            setting_type: 'flat_rate',
+            description: 'Gold rate per gram',
+            is_active: true,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'setting_name' });
+          
+        if (goldSettingError) {
+          console.error('Error updating gold setting:', goldSettingError);
+          throw goldSettingError;
+        }
+        
+        // Then update ALL existing gold products with new rate
+        const { data: goldProducts, error: goldProductsError } = await supabase
+          .from('products')
           .update({ 
-            rate_per_gram: parseFloat(newRates.gold),
-            updated_by: user.id 
+            price_per_gram: parseFloat(newRates.gold),
+            updated_at: new Date().toISOString()
           })
-          .eq('metal_type', 'gold');
+          .eq('metal_type', 'gold')
+          .select('id, name, price_per_gram');
+          
+        if (goldProductsError) {
+          console.error('Error updating gold products:', goldProductsError);
+          throw goldProductsError;
+        }
+        
+        console.log(`Updated ${goldProducts?.length || 0} gold products:`, goldProducts);
+        updatedCount += goldProducts?.length || 0;
       }
       
       if (newRates.silver) {
-        await supabase
-          .from('metal_rates')
+        console.log(`Updating silver rate to: ${newRates.silver}`);
+        
+        // Upsert silver rate in pricing_settings (creates if missing)
+        const { error: silverSettingError } = await supabase
+          .from('pricing_settings')
+          .upsert({ 
+            setting_name: 'silver_rate_per_gram',
+            setting_value: parseFloat(newRates.silver),
+            setting_type: 'flat_rate',
+            description: 'Silver rate per gram',
+            is_active: true,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'setting_name' });
+          
+        if (silverSettingError) {
+          console.error('Error updating silver setting:', silverSettingError);
+          throw silverSettingError;
+        }
+        
+        // Then update ALL existing silver products with new rate
+        const { data: silverProducts, error: silverProductsError } = await supabase
+          .from('products')
           .update({ 
-            rate_per_gram: parseFloat(newRates.silver),
-            updated_by: user.id 
+            price_per_gram: parseFloat(newRates.silver),
+            updated_at: new Date().toISOString()
           })
-          .eq('metal_type', 'silver');
+          .eq('metal_type', 'silver')
+          .select('id, name, price_per_gram');
+          
+        if (silverProductsError) {
+          console.error('Error updating silver products:', silverProductsError);
+          throw silverProductsError;
+        }
+        
+        console.log(`Updated ${silverProducts?.length || 0} silver products:`, silverProducts);
+        updatedCount += silverProducts?.length || 0;
       }
       
+      console.log(`✅ Total products updated: ${updatedCount}`);
+      
       toast({
-        title: "Success",
-        description: "Metal rates updated successfully",
+        title: "🎉 Rates Updated Successfully!",
+        description: `Metal rates updated! ${updatedCount} existing products automatically updated. Check collections to see new prices.`,
+        duration: 8000,
       });
       
-      fetchMetalRates();
-      fetchProducts();
+      // Reset form and refresh data
+      setNewRates({ gold: '', silver: '' });
+      await fetchMetalRates();
+      await fetchProducts();
+      
     } catch (error) {
+      console.error('❌ Error updating rates:', error);
       toast({
         title: "Error",
-        description: "Failed to update rates",
+        description: `Failed to update rates: ${error.message || 'Unknown error'}`,
         variant: "destructive",
       });
     }
@@ -672,6 +1165,137 @@ Check the console now for the complete SQL script!`);
     }
   };
 
+  // Delete a custom design request with confirmation
+  const deleteCustomRequest = async (requestId: string) => {
+    if (!user || !isAdmin) {
+      toast({
+        title: "Access Denied",
+        description: "You must be an admin to delete requests",
+        variant: "destructive",
+      })
+      return
+    }
+
+    const confirmed = confirm('Are you sure you want to delete this custom design request? This action cannot be undone.')
+    if (!confirmed) return
+
+    try {
+      const { error } = await supabase
+        .from('custom_design_requests')
+        .delete()
+        .eq('id', requestId)
+
+      if (error) {
+        console.error('Error deleting request:', error)
+        const msg = (error as any)?.message || ''
+        const isPermission = msg.toLowerCase().includes('permission') || (error as any)?.code === 'PGRST301'
+        if (isPermission) {
+          console.warn('Permission issue detected while deleting. Printing SQL fix in console.')
+          const sql = `-- Run in Supabase SQL editor\nCREATE POLICY "Admins can delete design requests" ON custom_design_requests\n  FOR DELETE\n  USING (EXISTS (SELECT 1 FROM user_roles WHERE user_id = auth.uid() AND role = 'admin'));`
+          console.log(sql)
+          toast({
+            title: 'Permission Required',
+            description: 'Admin delete policy missing. Open console for SQL to fix.',
+            variant: 'destructive',
+          })
+        } else {
+          toast({
+            title: 'Error',
+            description: 'Failed to delete the design request',
+            variant: 'destructive',
+          })
+        }
+        return
+      }
+
+      // Optimistically remove from UI
+      setCustomRequests(prev => prev.filter(r => r.id !== requestId))
+
+      toast({
+        title: 'Deleted',
+        description: 'The design request has been deleted successfully.',
+      })
+      // Refresh in background to ensure state stays in sync
+      fetchCustomRequests()
+    } catch (err) {
+      console.error('Unexpected error deleting request:', err)
+      toast({
+        title: 'Error',
+        description: 'An unexpected error occurred while deleting the request.',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  // Pricing Settings Functions
+  const fetchPricingSettings = async () => {
+    setLoadingPricing(true);
+    try {
+      const { data, error } = await supabase
+        .from('pricing_settings')
+        .select('*')
+        .order('setting_name');
+
+      if (error) {
+        console.error('Error fetching pricing settings:', error);
+        toast({
+          title: "Error",
+          description: "Failed to fetch pricing settings",
+          variant: "destructive"
+        });
+        return;
+      }
+
+      setPricingSettings(data || []);
+    } catch (err) {
+      console.error('Unexpected error fetching pricing settings:', err);
+      toast({
+        title: "Error",
+        description: "Failed to fetch pricing settings",
+        variant: "destructive"
+      });
+    } finally {
+      setLoadingPricing(false);
+    }
+  };
+
+  const updatePricingSetting = async (settingId: string, newValue: number) => {
+    try {
+      const { error } = await supabase
+        .from('pricing_settings')
+        .update({ 
+          setting_value: newValue,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', settingId);
+
+      if (error) {
+        console.error('Error updating pricing setting:', error);
+        toast({
+          title: "Error",
+          description: "Failed to update pricing setting",
+          variant: "destructive"
+        });
+        return;
+      }
+
+      toast({
+        title: "Success",
+        description: "Pricing setting updated successfully"
+      });
+
+      fetchPricingSettings();
+      setEditingPricing(null);
+    } catch (err) {
+      console.error('Unexpected error updating pricing setting:', err);
+      toast({
+        title: "Error",
+        description: "Failed to update pricing setting",
+        variant: "destructive"
+      });
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gold-bg flex items-center justify-center">
@@ -679,6 +1303,8 @@ Check the console now for the complete SQL script!`);
       </div>
     );
   }
+
+      
 
   if (!user) {
     return (
@@ -760,7 +1386,7 @@ Check the console now for the complete SQL script!`);
 
           <Tabs defaultValue="products" className="w-full relative">
             {/* Enhanced Tab List */}
-            <TabsList className={`grid w-full grid-cols-3 bg-white/90 backdrop-blur-sm shadow-lg rounded-xl p-1 mb-8 h-14 ${
+            <TabsList className={`grid w-full grid-cols-4 bg-white/90 backdrop-blur-sm shadow-lg rounded-xl p-1 mb-8 h-14 ${
               theme === 'gold'
                 ? 'border-2 border-amber-200/50'
                 : 'border-2 border-slate-200/50'
@@ -797,6 +1423,17 @@ Check the console now for the complete SQL script!`);
               >
                 <span className="text-base">🎨</span>
                 <span className="text-sm">Custom Requests</span>
+              </TabsTrigger>
+              <TabsTrigger 
+                value="pricing" 
+                className={`flex items-center gap-2 transition-all duration-300 rounded-lg font-medium py-2 px-4 h-12 ${
+                  theme === 'gold'
+                    ? 'data-[state=active]:bg-gradient-to-r data-[state=active]:from-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-amber-100/50'
+                    : 'data-[state=active]:bg-gradient-to-r data-[state=active]:from-slate-500 data-[state=active]:to-gray-500 data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100/50'
+                }`}
+              >
+                <span className="text-base">💰</span>
+                <span className="text-sm">Pricing</span>
               </TabsTrigger>
             </TabsList>
 
@@ -1384,16 +2021,82 @@ Check the console now for the complete SQL script!`);
                     </div>
                   </div>
                   
+                  <div className="space-y-3">
+                    <Button 
+                      onClick={updateRates} 
+                      className={`w-full text-white ${
+                        theme === 'gold'
+                          ? 'bg-amber-500 hover:bg-amber-600'
+                          : 'bg-slate-500 hover:bg-slate-600'
+                      }`}
+                      disabled={!newRates.gold && !newRates.silver}
+                    >
+                      Update Rates
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+              
+              {/* Discount Rates Card */}
+              <Card className="bg-white/80 backdrop-blur-sm border-2 border-green-200/50 shadow-xl hover:shadow-2xl transition-all duration-500 relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-green-300/20 to-emerald-300/20 rounded-full -mr-12 -mt-12"></div>
+                <div className="absolute bottom-0 left-0 w-20 h-20 bg-gradient-to-tr from-green-400/15 to-emerald-400/15 rounded-full -ml-10 -mb-10"></div>
+                
+                <CardHeader className="relative">
+                  <div className="flex items-center gap-3">
+                    <div className="p-3 bg-gradient-to-r from-green-500 to-emerald-500 rounded-xl text-white shadow-lg hover:scale-110 transition-transform duration-300">
+                      🏷️
+                    </div>
+                    <div>
+                      <CardTitle className="text-green-800 text-xl">Discount Settings</CardTitle>
+                      <CardDescription className="text-green-700/80">
+                        Configure regular and special discount rates for all collections
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="regular-discount" className="text-green-800">
+                        Regular Discount (%)
+                      </Label>
+                      <Input
+                        id="regular-discount"
+                        type="number"
+                        placeholder="Enter regular discount percentage"
+                        value={discountRates.regular}
+                        onChange={(e) => setDiscountRates(prev => ({ ...prev, regular: e.target.value }))}
+                        step="0.1"
+                        min="0"
+                        max="100"
+                      />
+                      <p className="text-xs text-green-600">Applied to all products as a standard discount</p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="special-discount" className="text-green-800">
+                        Special Discount (%)
+                      </Label>
+                      <Input
+                        id="special-discount"
+                        type="number"
+                        placeholder="Enter special discount percentage"
+                        value={discountRates.special}
+                        onChange={(e) => setDiscountRates(prev => ({ ...prev, special: e.target.value }))}
+                        step="0.1"
+                        min="0"
+                        max="100"
+                      />
+                      <p className="text-xs text-red-600">Additional promotional discount for special offers</p>
+                    </div>
+                  </div>
+                  
                   <Button 
-                    onClick={updateRates} 
-                    className={`w-full text-white ${
-                      theme === 'gold'
-                        ? 'bg-amber-500 hover:bg-amber-600'
-                        : 'bg-slate-500 hover:bg-slate-600'
-                    }`}
-                    disabled={!newRates.gold && !newRates.silver}
+                    onClick={updateDiscountRates} 
+                    className="w-full text-white bg-green-500 hover:bg-green-600"
+                    disabled={!discountRates.regular && !discountRates.special}
                   >
-                    Update Rates
+                    Update Discount Rates
                   </Button>
                 </CardContent>
               </Card>
@@ -1652,8 +2355,8 @@ Check the console now for the complete SQL script!`);
                               </div>
                             </div>
                             
-                            {/* Enhanced Special Requirements Section */}
-                            {request.special_requirements && (
+                            {/* Enhanced Special Requirements Section with inline photos */}
+                            {(request.special_requirements || extractPhotoUrls(request).length > 0) && (
                               <div className={`p-4 rounded-lg border-l-4 ${
                                 theme === 'gold' 
                                   ? 'bg-amber-50 border-l-amber-400' 
@@ -1666,7 +2369,39 @@ Check the console now for the complete SQL script!`);
                                 </Label>
                                 <p className={`text-sm mt-2 font-medium leading-relaxed ${
                                   theme === 'gold' ? 'text-amber-900' : 'text-blue-900'
-                                }`}>{request.special_requirements}</p>
+                                }`}>
+                                  {stripUrlsFromText(request.special_requirements)}
+                                </p>
+
+                                {(() => {
+                                  const urls = extractPhotoUrls(request);
+                                  if (!urls || urls.length === 0) return null;
+                                  return (
+                                    <div className="mt-3 grid grid-cols-2 md:grid-cols-3 gap-3">
+                                      {urls.map((u, i) => (
+                                        <a
+                                          key={i}
+                                          href={u}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="rounded-lg overflow-hidden border bg-muted/10 hover:shadow block"
+                                        >
+                                          <img
+                                            src={u}
+                                            alt={`Reference ${i + 1}`}
+                                            className="w-full h-28 object-cover"
+                                            onError={(e) => {
+                                              (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                              const sib = (e.currentTarget.parentElement?.querySelector('.img-fallback')) as HTMLDivElement | null;
+                                              if (sib) sib.classList.remove('hidden');
+                                            }}
+                                          />
+                                          <div className="img-fallback hidden p-2 text-xs text-slate-600">Open image</div>
+                                        </a>
+                                      ))}
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             )}
 
@@ -1687,17 +2422,7 @@ Check the console now for the complete SQL script!`);
                                 }`}>
                                   {request.description.split('\n\n').map((paragraph, index) => (
                                     <div key={index} className={index > 0 ? 'mt-3' : ''}>
-                                      {paragraph.includes('📸 Reference Photos') ? (
-                                        <div className={`p-2 rounded ${
-                                          theme === 'gold' ? 'bg-amber-100' : 'bg-yellow-100'
-                                        }`}>
-                                          <span className="font-bold text-orange-700">
-                                            {paragraph}
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        paragraph
-                                      )}
+                                      {stripUrlsFromText(paragraph)}
                                     </div>
                                   ))}
                                 </div>
@@ -1757,10 +2482,384 @@ Check the console now for the complete SQL script!`);
                               >
                                 🎉 Complete
                               </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openPhotoPreview(request)}
+                                className={`${
+                                  theme === 'gold'
+                                    ? 'border-amber-400 text-amber-700 hover:bg-amber-50'
+                                    : 'border-slate-400 text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <ImageIcon className="h-3 w-3 mr-1" /> Photo
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => deleteCustomRequest(request.id)}
+                              >
+                                🗑️ Delete
+                              </Button>
                             </div>
                           </CardContent>
                         </Card>
                       ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Pricing Settings Tab */}
+            <TabsContent value="pricing" className="space-y-6">
+              <Card className={`bg-white/80 backdrop-blur-sm shadow-xl hover:shadow-2xl transition-all duration-500 relative overflow-hidden ${
+                theme === 'gold'
+                  ? 'border-2 border-amber-200/50'
+                  : 'border-2 border-slate-200/50'
+              }`}>
+                <CardHeader className="relative">
+                  <div className="flex items-center gap-3">
+                    <div className={`p-3 rounded-xl text-white shadow-lg hover:scale-110 transition-transform duration-300 ${
+                      theme === 'gold'
+                        ? 'bg-gradient-to-r from-amber-500 to-yellow-500'
+                        : 'bg-gradient-to-r from-slate-500 to-gray-500'
+                    }`}>
+                      💰
+                    </div>
+                    <div>
+
+                  
+                      <CardTitle className={`text-xl ${
+                        theme === 'gold' ? 'text-amber-800' : 'text-slate-800'
+                      }`}>Pricing Settings Management</CardTitle>
+                      <CardDescription className={`${
+                        theme === 'gold' ? 'text-amber-700/80' : 'text-slate-700/80'
+                      }`}>
+                        Configure wastage costs, discounts, and other pricing parameters
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {loadingPricing ? (
+                    <div className={`text-center py-8 ${
+                      theme === 'gold' ? 'text-amber-700/70' : 'text-slate-700/70'
+                    }`}>
+                      <div className="text-4xl mb-4 animate-spin">⏳</div>
+                      <p className="text-lg">Loading pricing settings...</p>
+                    </div>
+                  ) : pricingSettings.length === 0 ? (
+                    <div className={`text-center py-8 ${
+                      theme === 'gold' ? 'text-amber-700/70' : 'text-slate-700/70'
+                    }`}>
+                      <div className="text-6xl mb-4">💰</div>
+                      <p className="text-lg mb-2">No pricing settings found</p>
+                      <p className="text-sm">Run the pricing settings migration to create default settings</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      {/* Wastage Costs Section */}
+                      <div>
+                        <h3 className={`text-lg font-semibold mb-4 flex items-center gap-2 ${
+                          theme === 'gold' ? 'text-amber-800' : 'text-slate-800'
+                        }`}>
+                          ⚖️ Wastage Costs
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {pricingSettings
+                            .filter(setting => setting.setting_name.includes('wastage'))
+                            .map((setting) => (
+                              <Card key={setting.id} className={`p-4 ${
+                                theme === 'gold'
+                                  ? 'bg-orange-50/50 border-orange-200'
+                                  : 'bg-blue-50/50 border-blue-200'
+                              }`}>
+                                <div className="flex items-center justify-between mb-3">
+                                  <div>
+                                    <h4 className={`font-medium ${
+                                      theme === 'gold' ? 'text-orange-800' : 'text-blue-800'
+                                    }`}>
+                                      {setting.setting_name.replace('wastage_cost_', '').toUpperCase()} Wastage
+                                    </h4>
+                                    <p className={`text-sm ${
+                                      theme === 'gold' ? 'text-orange-600' : 'text-blue-600'
+                                    }`}>
+                                      {setting.description}
+                                    </p>
+                                  </div>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setEditingPricing(setting)}
+                                    className="ml-2"
+                                  >
+                                    <Edit className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                                {editingPricing?.id === setting.id ? (
+                                  <div className="space-y-2">
+                                    <Input
+                                      type="number"
+                                      step="0.1"
+                                      min="0"
+                                      defaultValue={setting.setting_value}
+                                      placeholder="Enter percentage"
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          const newValue = parseFloat((e.target as HTMLInputElement).value);
+                                          if (!isNaN(newValue)) {
+                                            updatePricingSetting(setting.id, newValue);
+                                          }
+                                        }
+                                      }}
+                                    />
+                                    <div className="flex gap-2">
+                                      <Button
+                                        size="sm"
+                                        onClick={(e) => {
+                                          const input = (e.target as HTMLElement).parentElement?.parentElement?.querySelector('input') as HTMLInputElement;
+                                          if (input) {
+                                            const newValue = parseFloat(input.value);
+                                            if (!isNaN(newValue)) {
+                                              updatePricingSetting(setting.id, newValue);
+                                            }
+                                          }
+                                        }}
+                                      >
+                                        Save
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setEditingPricing(null)}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className={`text-2xl font-bold ${
+                                    theme === 'gold' ? 'text-orange-900' : 'text-blue-900'
+                                  }`}>
+                                    {setting.setting_value}%
+                                  </div>
+                                )}
+                              </Card>
+                            ))}
+                        </div>
+                      </div>
+
+                      {/* Discounts Section */}
+                      <div>
+                        <h3 className={`text-lg font-semibold mb-4 flex items-center gap-2 ${
+                          theme === 'gold' ? 'text-amber-800' : 'text-slate-800'
+                        }`}>
+                          🎁 Discount Settings
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {pricingSettings
+                            .filter(setting => setting.setting_name.includes('discount') && !setting.setting_name.includes('threshold'))
+                            .map((setting) => (
+                              <Card key={setting.id} className={`p-4 ${
+                                theme === 'gold'
+                                  ? 'bg-green-50/50 border-green-200'
+                                  : 'bg-emerald-50/50 border-emerald-200'
+                              }`}>
+                                <div className="flex items-center justify-between mb-3">
+                                  <div>
+                                    <h4 className={`font-medium ${
+                                      theme === 'gold' ? 'text-green-800' : 'text-emerald-800'
+                                    }`}>
+                                      {setting.setting_name.replace('_', ' ').split(' ').map(word => 
+                                        word.charAt(0).toUpperCase() + word.slice(1)
+                                      ).join(' ')}
+                                    </h4>
+                                    <p className={`text-sm ${
+                                      theme === 'gold' ? 'text-green-600' : 'text-emerald-600'
+                                    }`}>
+                                      {setting.description}
+                                    </p>
+                                  </div>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setEditingPricing(setting)}
+                                    className="ml-2"
+                                  >
+                                    <Edit className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                                {editingPricing?.id === setting.id ? (
+                                  <div className="space-y-2">
+                                    <Input
+                                      type="number"
+                                      step="0.1"
+                                      min="0"
+                                      defaultValue={setting.setting_value}
+                                      placeholder="Enter percentage"
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          const newValue = parseFloat((e.target as HTMLInputElement).value);
+                                          if (!isNaN(newValue)) {
+                                            updatePricingSetting(setting.id, newValue);
+                                          }
+                                        }
+                                      }}
+                                    />
+                                    <div className="flex gap-2">
+                                      <Button
+                                        size="sm"
+                                        onClick={(e) => {
+                                          const input = (e.target as HTMLElement).parentElement?.parentElement?.querySelector('input') as HTMLInputElement;
+                                          if (input) {
+                                            const newValue = parseFloat(input.value);
+                                            if (!isNaN(newValue)) {
+                                              updatePricingSetting(setting.id, newValue);
+                                            }
+                                          }
+                                        }}
+                                      >
+                                        Save
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setEditingPricing(null)}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className={`text-2xl font-bold ${
+                                    theme === 'gold' ? 'text-green-900' : 'text-emerald-900'
+                                  }`}>
+                                    {setting.setting_value}%
+                                  </div>
+                                )}
+                              </Card>
+                            ))}
+                        </div>
+                      </div>
+
+                      {/* Bulk Discount Threshold */}
+                      <div>
+                        <h3 className={`text-lg font-semibold mb-4 flex items-center gap-2 ${
+                          theme === 'gold' ? 'text-amber-800' : 'text-slate-800'
+                        }`}>
+                          📦 Bulk Order Settings
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {pricingSettings
+                            .filter(setting => setting.setting_name.includes('bulk'))
+                            .map((setting) => (
+                              <Card key={setting.id} className={`p-4 ${
+                                theme === 'gold'
+                                  ? 'bg-purple-50/50 border-purple-200'
+                                  : 'bg-violet-50/50 border-violet-200'
+                              }`}>
+                                <div className="flex items-center justify-between mb-3">
+                                  <div>
+                                    <h4 className={`font-medium ${
+                                      theme === 'gold' ? 'text-purple-800' : 'text-violet-800'
+                                    }`}>
+                                      {setting.setting_name.replace('bulk_', '').replace('_', ' ').split(' ').map(word => 
+                                        word.charAt(0).toUpperCase() + word.slice(1)
+                                      ).join(' ')}
+                                    </h4>
+                                    <p className={`text-sm ${
+                                      theme === 'gold' ? 'text-purple-600' : 'text-violet-600'
+                                    }`}>
+                                      {setting.description}
+                                    </p>
+                                  </div>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setEditingPricing(setting)}
+                                    className="ml-2"
+                                  >
+                                    <Edit className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                                {editingPricing?.id === setting.id ? (
+                                  <div className="space-y-2">
+                                    <Input
+                                      type="number"
+                                      step={setting.setting_name.includes('threshold') ? "1000" : "0.1"}
+                                      min="0"
+                                      defaultValue={setting.setting_value}
+                                      placeholder={setting.setting_name.includes('threshold') ? "Enter amount" : "Enter percentage"}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          const newValue = parseFloat((e.target as HTMLInputElement).value);
+                                          if (!isNaN(newValue)) {
+                                            updatePricingSetting(setting.id, newValue);
+                                          }
+                                        }
+                                      }}
+                                    />
+                                    <div className="flex gap-2">
+                                      <Button
+                                        size="sm"
+                                        onClick={(e) => {
+                                          const input = (e.target as HTMLElement).parentElement?.parentElement?.querySelector('input') as HTMLInputElement;
+                                          if (input) {
+                                            const newValue = parseFloat(input.value);
+                                            if (!isNaN(newValue)) {
+                                              updatePricingSetting(setting.id, newValue);
+                                            }
+                                          }
+                                        }}
+                                      >
+                                        Save
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setEditingPricing(null)}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className={`text-2xl font-bold ${
+                                    theme === 'gold' ? 'text-purple-900' : 'text-violet-900'
+                                  }`}>
+                                    {setting.setting_name.includes('threshold') 
+                                      ? `₹${setting.setting_value.toLocaleString('en-IN')}`
+                                      : `${setting.setting_value}%`
+                                    }
+                                  </div>
+                                )}
+                              </Card>
+                            ))}
+                        </div>
+                      </div>
+
+                      {/* Info Section */}
+                      <div className={`p-4 rounded-lg ${
+                        theme === 'gold' 
+                          ? 'bg-amber-100/50 border border-amber-200' 
+                          : 'bg-slate-100/50 border border-slate-200'
+                      }`}>
+                        <h4 className={`font-medium mb-2 flex items-center gap-2 ${
+                          theme === 'gold' ? 'text-amber-800' : 'text-slate-800'
+                        }`}>
+                          ℹ️ Information
+                        </h4>
+                        <ul className={`text-sm space-y-1 ${
+                          theme === 'gold' ? 'text-amber-700' : 'text-slate-700'
+                        }`}>
+                          <li>• Changes to pricing settings will be reflected immediately on the home page</li>
+                          <li>• Wastage costs are added to the base metal price during calculations</li>
+                          <li>• Discounts are applied to the final calculated price</li>
+                          <li>• Bulk discount applies when order value exceeds the threshold amount</li>
+                          <li>• All changes are logged with timestamps for audit purposes</li>
+                        </ul>
+                      </div>
                     </div>
                   )}
                 </CardContent>

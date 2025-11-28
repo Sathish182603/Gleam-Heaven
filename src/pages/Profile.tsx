@@ -14,6 +14,7 @@ import { Heart, Star, Trash2, User, Settings, BookOpen, Crown, LogOut } from 'lu
 import { useToast } from '@/hooks/use-toast';
 import Navigation from '@/components/Navigation';
 import Footer from '@/components/Footer';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 
 interface LikedProduct {
   id: string;
@@ -41,6 +42,7 @@ interface UserCustomDesign {
   budget_range: string | null;
   description: string;
   special_requirements: string | null;
+  reference_photo_urls?: string[] | null;
   contact_phone: string | null;
   preferred_contact_time: string | null;
   status: string;
@@ -60,6 +62,7 @@ const Profile = () => {
   const [userCustomDesigns, setUserCustomDesigns] = useState<UserCustomDesign[]>([]);
   const [newReview, setNewReview] = useState({ rating: 5, comment: '', productId: '' });
   const [products, setProducts] = useState<any[]>([]);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [profile, setProfile] = useState({ display_name: '', email: '' });
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -764,6 +767,28 @@ const Profile = () => {
                               </div>
                             )}
 
+                            {Array.isArray((design as any).reference_photo_urls) && (design as any).reference_photo_urls.length > 0 && (
+                              <div className="space-y-2">
+                                <Label className={`text-sm font-semibold ${
+                                  theme === 'gold' ? 'text-amber-700' : 'text-slate-700'
+                                }`}>
+                                  📸 Your Reference Photos
+                                </Label>
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                                  {((design as any).reference_photo_urls as string[]).map((url, i) => (
+                                    <button
+                                      type="button"
+                                      key={i}
+                                      onClick={() => setPreviewUrl(url)}
+                                      className="block w-full rounded-lg overflow-hidden border hover:shadow-md transition"
+                                    >
+                                      <img src={url} alt={`Reference ${i + 1}`} className="w-full h-28 object-cover" />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {design.status === 'pending' && (
                               <div className={`text-center p-4 rounded-lg ${
                                 theme === 'gold' ? 'bg-yellow-50 border border-yellow-200' : 'bg-gray-50 border border-gray-200'
@@ -810,6 +835,14 @@ const Profile = () => {
           </Tabs>
         </div>
       </div>
+      {/* Image Preview Dialog */}
+      <Dialog open={!!previewUrl} onOpenChange={(open) => !open && setPreviewUrl(null)}>
+        <DialogContent className="max-w-3xl p-2 bg-transparent border-0 shadow-none">
+          {previewUrl && (
+            <img src={previewUrl} alt="Preview" className="w-full h-auto rounded-lg" />
+          )}
+        </DialogContent>
+      </Dialog>
       <Footer />
     </div>
   );

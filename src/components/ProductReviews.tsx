@@ -22,9 +22,10 @@ interface Review {
 interface ProductReviewsProps {
   productId: string;
   productName: string;
+  editable?: boolean; // when true, allow delete/edit actions (used in Profile)
 }
 
-const ProductReviews = ({ productId, productName }: ProductReviewsProps) => {
+const ProductReviews = ({ productId, productName, editable = false }: ProductReviewsProps) => {
   const { user } = useAuth();
   const { theme } = useTheme();
   const { toast } = useToast();
@@ -216,7 +217,7 @@ const ProductReviews = ({ productId, productName }: ProductReviewsProps) => {
                         })}
                       </p>
                     </div>
-                    {user && user.id === review.user_id && (
+                    {editable && user && user.id === review.user_id && (
                       <Button
                         size="sm"
                         variant="ghost"

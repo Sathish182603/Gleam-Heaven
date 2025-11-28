@@ -2,13 +2,14 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
-import { useCart } from '@/hooks/useCart';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Heart, Star, ShoppingCart, Plus } from 'lucide-react';
+import { Heart, Star, Plus } from 'lucide-react';
 import Navigation from '@/components/Navigation';
+import { useNavigate } from 'react-router-dom';
 import ProductReviews from '@/components/ProductReviews';
+import Reviews from '@/components/Reviews';
 import { useToast } from '@/hooks/use-toast';
 
 interface Product {
@@ -34,22 +35,71 @@ interface Review {
 
 const Rings = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { theme } = useTheme();
-  const { addToCart } = useCart();
   const { toast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [filter, setFilter] = useState<'all' | 'gold' | 'silver'>('all');
   const [likedProducts, setLikedProducts] = useState<Set<string>>(new Set());
   const [reviews, setReviews] = useState<{ [key: string]: Review[] }>({});
   const [isAdmin, setIsAdmin] = useState(false);
+  const [pricingSettings, setPricingSettings] = useState<any[]>([]);
 
   useEffect(() => {
     fetchProducts();
+    fetchPricingSettings();
     if (user) {
       fetchLikedProducts();
       checkAdminStatus();
     }
     fetchReviews();
+    
+    // Set up real-time subscription for pricing settings
+    const pricingSubscription = supabase
+      .channel('rings_pricing_changes')
+      .on(
+        'postgres_changes',
+        { 
+          event: '*', 
+          schema: 'public', 
+          table: 'pricing_settings' 
+        },
+        (payload) => {
+          console.log('🚀 Pricing settings updated in rings:', payload);
+          
+          // Update pricing settings state
+          if (payload.eventType === 'INSERT') {
+            setPricingSettings(prev => [...prev, payload.new]);
+          } else if (payload.eventType === 'UPDATE') {
+            setPricingSettings(prev => 
+              prev.map(setting => 
+                setting.id === payload.new.id ? payload.new : setting
+              )
+            );
+            
+            // If metal rate was updated, update product prices
+            if (payload.new?.setting_name?.includes('_rate_per_gram')) {
+              updateProductPrices(payload.new.setting_name, payload.new.setting_value);
+              
+              const metalType = payload.new.setting_name.replace('_rate_per_gram', '');
+              toast({
+                title: "💰 Metal Rates Updated!",
+                description: `${metalType.charAt(0).toUpperCase() + metalType.slice(1)} rate updated to ₹${payload.new.setting_value}/gram - Ring prices automatically updated!`,
+                duration: 6000,
+              });
+            }
+          } else if (payload.eventType === 'DELETE') {
+            setPricingSettings(prev => 
+              prev.filter(setting => setting.id !== payload.old.id)
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      pricingSubscription.unsubscribe();
+    };
   }, [user]);
 
   const checkAdminStatus = async () => {
@@ -67,6 +117,84 @@ const Rings = () => {
     } catch (error) {
       console.error('Error checking admin status:', error);
       setIsAdmin(false);
+    }
+  };
+
+  const fetchPricingSettings = async () => {
+    try {
+      const { data } = await supabase.from('pricing_settings').select('*');
+      if (data) setPricingSettings(data);
+    } catch (error) {
+      console.error('Error fetching pricing settings:', error);
+    }
+  };
+
+  const getMetalRate = (metalType: 'gold' | 'silver'): number => {
+    const settingName = `${metalType}_rate_per_gram`;
+    const setting = pricingSettings.find(s => s.setting_name === settingName);
+    return setting?.setting_value || 0;
+  };
+
+  const getPricingSetting = (settingName: string): number => {
+    const direct = pricingSettings.find((s) => s.setting_name === settingName)?.setting_value;
+    if (direct != null) return Number(direct);
+    if (settingName === 'regular_discount_rate') {
+      const legacy = pricingSettings.find((s) => s.setting_name === 'regular_discount')?.setting_value;
+      if (legacy != null) return Number(legacy);
+    }
+    if (settingName === 'special_discount_rate') {
+      const legacy = pricingSettings.find((s) => s.setting_name === 'special_discount')?.setting_value;
+      if (legacy != null) return Number(legacy);
+    }
+    return 0;
+  };
+
+  const calculateDiscountedPrice = (originalPrice: number, metalType: 'gold' | 'silver') => {
+    const regularDiscount = getPricingSetting('regular_discount_rate');
+    const specialDiscount = getPricingSetting('special_discount_rate');
+    
+    const regularDiscountAmount = (originalPrice * regularDiscount) / 100;
+    const specialDiscountAmount = (originalPrice * specialDiscount) / 100;
+    const totalDiscountAmount = regularDiscountAmount + specialDiscountAmount;
+    
+    const finalPrice = originalPrice - totalDiscountAmount;
+    
+    return {
+      originalPrice,
+      regularDiscount,
+      specialDiscount,
+      regularDiscountAmount,
+      specialDiscountAmount,
+      totalDiscountAmount,
+      finalPrice: Math.max(finalPrice, 0) // Ensure price doesn't go negative
+    };
+  };
+
+  const updateProductPrices = async (settingName: string, newRate: number) => {
+    if (!settingName.includes('_rate_per_gram')) return;
+    
+    const metalType = settingName.replace('_rate_per_gram', '') as 'gold' | 'silver';
+    
+    try {
+      // Update all ring products of this metal type
+      const { error } = await supabase
+        .from('products')
+        .update({ price_per_gram: newRate })
+        .eq('category', 'rings')
+        .eq('metal_type', metalType);
+      
+      if (!error) {
+        // Update local state
+        setProducts(prev => 
+          prev.map(product => 
+            product.metal_type === metalType 
+              ? { ...product, price_per_gram: newRate }
+              : product
+          )
+        );
+      }
+    } catch (error) {
+      console.error('Error updating product prices:', error);
     }
   };
 
@@ -178,12 +306,13 @@ const Rings = () => {
     ];
 
     try {
-      // Get current metal rates
-      const { data: metalRates } = await supabase
-        .from('metal_rates')
-        .select('*');
+      // Get current metal rates from pricing_settings
+      const { data: pricingSettings } = await supabase
+        .from('pricing_settings')
+        .select('*')
+        .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram']);
       
-      if (!metalRates || metalRates.length === 0) {
+      if (!pricingSettings || pricingSettings.length === 0) {
         toast({
           title: "Error",
           description: "Please set metal rates first in the Admin panel",
@@ -192,10 +321,10 @@ const Rings = () => {
         return;
       }
       
-      const goldRate = metalRates.find(rate => rate.metal_type === 'gold');
-      const silverRate = metalRates.find(rate => rate.metal_type === 'silver');
+      const goldRateSetting = pricingSettings.find(setting => setting.setting_name === 'gold_rate_per_gram');
+      const silverRateSetting = pricingSettings.find(setting => setting.setting_name === 'silver_rate_per_gram');
       
-      if (!goldRate || !silverRate) {
+      if (!goldRateSetting || !silverRateSetting) {
         toast({
           title: "Error",
           description: "Both gold and silver rates are required",
@@ -207,7 +336,7 @@ const Rings = () => {
       // Prepare products with current rates
       const productsToInsert = ringCollection.map(product => ({
         ...product,
-        price_per_gram: product.metal_type === 'gold' ? goldRate.rate_per_gram : silverRate.rate_per_gram
+        price_per_gram: product.metal_type === 'gold' ? goldRateSetting.setting_value : silverRateSetting.setting_value
       }));
 
       const { error } = await supabase
@@ -343,9 +472,7 @@ const Rings = () => {
     }
   };
 
-  const handleAddToCart = async (productId: string) => {
-    await addToCart(productId, 1);
-  };
+  // Removed cart button per request; cart actions available in Product Detail
 
   const filteredProducts = (() => {
     let result = [];
@@ -371,14 +498,14 @@ const Rings = () => {
   };
 
   return (
-    <div className={`min-h-screen ${theme === 'gold' ? 'bg-gold-bg' : 'bg-slate-50'}`}>
+    <div className="min-h-screen bg-background">
       <Navigation />
       <div className="container mx-auto px-4 pt-24 pb-8">
         <div className="text-center mb-8">
-          <h1 className={`text-4xl font-playfair font-bold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'} mb-4`}>
+          <h1 className="text-4xl font-playfair font-bold text-foreground mb-4">
             Rings Collection
           </h1>
-          <p className={`text-lg ${theme === 'gold' ? 'text-gold-text/80' : 'text-slate-600'} max-w-2xl mx-auto`}>
+          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
             Discover our exquisite collection of handcrafted rings in gold and silver
           </p>
         </div>
@@ -389,21 +516,42 @@ const Rings = () => {
             <Button
               variant={filter === 'all' ? 'default' : 'outline'}
               onClick={() => setFilter('all')}
-              className={theme === 'gold' ? 'bg-gold hover:bg-gold/90' : 'bg-slate-600 hover:bg-slate-700'}
+              aria-pressed={filter === 'all'}
+              className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} ${
+                filter === 'all'
+                  ? theme === 'gold'
+                    ? 'ring-2 ring-amber-500/70 shadow-lg scale-[1.02]'
+                    : 'ring-2 ring-slate-500/60 shadow-lg scale-[1.02]'
+                  : ''
+              }`}
             >
               All Rings
             </Button>
             <Button
               variant={filter === 'gold' ? 'default' : 'outline'}
               onClick={() => setFilter('gold')}
-              className={theme === 'gold' ? 'bg-gold hover:bg-gold/90' : 'bg-slate-600 hover:bg-slate-700'}
+              aria-pressed={filter === 'gold'}
+              className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} ${
+                filter === 'gold'
+                  ? theme === 'gold'
+                    ? 'ring-2 ring-amber-500/70 shadow-lg scale-[1.02]'
+                    : 'ring-2 ring-slate-500/60 shadow-lg scale-[1.02]'
+                  : ''
+              }`}
             >
               Gold Rings
             </Button>
             <Button
               variant={filter === 'silver' ? 'default' : 'outline'}
               onClick={() => setFilter('silver')}
-              className={theme === 'gold' ? 'bg-gold hover:bg-gold/90' : 'bg-slate-600 hover:bg-slate-700'}
+              aria-pressed={filter === 'silver'}
+              className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} ${
+                filter === 'silver'
+                  ? theme === 'gold'
+                    ? 'ring-2 ring-amber-500/70 shadow-lg scale-[1.02]'
+                    : 'ring-2 ring-slate-500/60 shadow-lg scale-[1.02]'
+                  : ''
+              }`}
             >
               Silver Rings
             </Button>
@@ -430,7 +578,8 @@ const Rings = () => {
             return (
               <Card 
                 key={product.id} 
-                className="jewelry-card-enhanced group"
+                className="jewelry-card-enhanced group cursor-pointer"
+                onClick={() => navigate(`/product/${product.id}`)}
               >
                 <CardContent className="p-6">
                   <div className="relative mb-4">
@@ -469,72 +618,18 @@ const Rings = () => {
                       >
                         <Heart className={`h-4 w-4 ${likedProducts.has(product.id) ? 'fill-current' : ''}`} />
                       </button>
-                      <button
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          handleAddToCart(product.id);
-                        }}
-                        className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-300 transform hover:scale-110 ${
-                          theme === 'gold' 
-                            ? 'text-amber-600 bg-white/90 hover:bg-amber-50' 
-                            : 'text-slate-600 bg-white/90 hover:bg-slate-50'
-                        } shadow-lg border border-white/20 cursor-pointer`}
-                        title="Add to Cart"
-                      >
-                        <ShoppingCart className="h-4 w-4" />
-                      </button>
+                      {/* Cart button removed; only like button remains */}
                     </div>
                   </div>
                   
                   <div className="space-y-2">
                     <h3 className={`font-semibold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>{product.name}</h3>
-                    <p className={`text-sm ${theme === 'gold' ? 'text-gold-text/70' : 'text-slate-600'}`}>{product.description}</p>
-                    
-                    <div className="flex gap-2">
-                      <Badge 
-                        variant="secondary" 
-                        className={`${
-                          product.metal_type === 'gold' 
-                            ? theme === 'gold' 
-                              ? 'bg-gold/20 text-gold-dark' 
-                              : 'bg-yellow-100 text-yellow-800'
-                            : theme === 'gold'
-                              ? 'bg-gold/10 text-gold-text'
-                              : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {product.metal_type}
-                      </Badge>
-                      {product.is_featured && (
-                        <Badge variant="default" className={theme === 'gold' ? 'bg-gold text-white' : 'bg-slate-600 text-white'}>
-                          Featured
-                        </Badge>
-                      )}
-                    </div>
-                    
-                    <div className="flex items-center gap-2">
-                      {averageRating > 0 && (
-                        <div className="flex items-center gap-1">
-                          <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                          <span className={`text-sm ${theme === 'gold' ? 'text-gold-text' : 'text-slate-600'}`}>
-                            {averageRating.toFixed(1)} ({reviewCount})
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    
-                    <div className={`pt-4 border-t ${theme === 'gold' ? 'border-gold/20' : 'border-slate-200'}`}>
-                      <div className={`text-sm ${theme === 'gold' ? 'text-gold-text/70' : 'text-slate-500'} mb-2`}>
-                        Weight: {product.weight_grams}g
-                      </div>
-                      <div className="flex items-center justify-between mb-4">
-                        <div className={`text-lg font-bold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
+                    <div className={`pt-2 border-t ${theme === 'gold' ? 'border-gold/20' : 'border-slate-200'}`}>
+                      <div className="flex items-center justify-between mt-2">
+                        <span className={`font-medium ${theme === 'gold' ? 'text-gold-text/70' : 'text-slate-600'}`}>Price</span>
+                        <span className={`text-lg font-bold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
                           ₹{(product.price_per_gram * product.weight_grams).toLocaleString('en-IN')}
-                        </div>
-                        <div className={`text-xs ${theme === 'gold' ? 'text-gold-text/50' : 'text-slate-400'}`}>
-                          ₹{product.price_per_gram}/gram
-                        </div>
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -564,15 +659,10 @@ const Rings = () => {
           </div>
         )}
 
-        {/* Reviews Section */}
-        {filteredProducts.length > 0 && (
-          <div className="mt-12">
-            <ProductReviews 
-              productId={filteredProducts[0].id} 
-              productName={filteredProducts[0].name}
-            />
-          </div>
-        )}
+        {/* Reviews Section - always show global reviews */}
+        <div className="mt-12">
+          <Reviews />
+        </div>
       </div>
     </div>
   );

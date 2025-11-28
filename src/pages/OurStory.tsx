@@ -90,10 +90,10 @@ const OurStory: React.FC = () => {
   ];
 
   const achievements = [
-    { icon: <Award className="h-6 w-6" />, title: "50+ Years", subtitle: "of Excellence" },
-    { icon: <Heart className="h-6 w-6" />, title: "1M+", subtitle: "Happy Customers" },
-    { icon: <Shield className="h-6 w-6" />, title: "100%", subtitle: "Authentic Gold" },
-    { icon: <Zap className="h-6 w-6" />, title: "24/7", subtitle: "Customer Support" }
+    { icon: <Award className="h-2 w-2" />, title: "50+ Years", subtitle: "of Excellence" },
+    { icon: <Heart className="h-5 w-5" />, title: "1M+", subtitle: "Happy Customers" },
+    { icon: <Shield className="h-5 w-5" />, title: "100%", subtitle: "Authentic Gold" },
+    { icon: <Zap className="h-5 w-5" />, title: "24/7", subtitle: "Customer Support" }
   ];
 
   const values = [
@@ -255,17 +255,17 @@ const OurStory: React.FC = () => {
             </p>
           </div>
           
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
             {achievements.map((achievement, index) => (
-              <Card key={index} className={`text-center p-6 jewelry-card-enhanced ${theme === 'gold' ? 'bg-gradient-to-br from-amber-50 to-yellow-50 border-amber-200' : 'bg-gradient-to-br from-slate-50 to-gray-50 border-slate-200'}`}>
+              <Card key={index} className={`text-center p-3 md:p-4 jewelry-card-enhanced achievement-card ${theme === 'gold' ? 'bg-gradient-to-br from-amber-50 to-yellow-50 border-amber-200' : 'bg-gradient-to-br from-slate-50 to-gray-50 border-slate-200'}`}>
                 <CardContent className="p-0">
-                  <div className={`inline-flex p-4 rounded-full mb-4 ${theme === 'gold' ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-600'}`}>
+                  <div className={`inline-flex p-2.5 md:p-3 rounded-full mb-3 ${theme === 'gold' ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-600'}`}>
                     {achievement.icon}
                   </div>
-                  <h3 className={`text-3xl font-bold mb-2 ${theme === 'gold' ? 'text-amber-950' : 'text-slate-950'}`}>
+                  <h3 className={`text-xl md:text-2xl font-bold mb-1.5 ${theme === 'gold' ? 'text-amber-950' : 'text-slate-950'}`}>
                     {achievement.title}
                   </h3>
-                  <p className={`text-lg ${theme === 'gold' ? 'text-amber-800' : 'text-slate-800'}`}>
+                  <p className={`text-sm md:text-base ${theme === 'gold' ? 'text-amber-800' : 'text-slate-800'}`}>
                     {achievement.subtitle}
                   </p>
                 </CardContent>
@@ -307,32 +307,7 @@ const OurStory: React.FC = () => {
         </div>
       </div>
 
-      {/* Call to Action */}
-      <div className={`py-20 ${theme === 'gold' ? 'bg-gradient-to-r from-amber-200 to-yellow-200' : 'bg-gradient-to-r from-slate-200 to-gray-200'}`}>
-        <div className="max-w-4xl mx-auto text-center px-4 sm:px-6 lg:px-8">
-          <h2 className={`text-4xl md:text-5xl font-playfair font-bold mb-6 ${theme === 'gold' ? 'text-amber-950' : 'text-slate-950'}`}>
-            Be Part of Our Story
-          </h2>
-          <p className={`text-xl mb-8 ${theme === 'gold' ? 'text-amber-900' : 'text-slate-900'}`}>
-            Discover the beauty of authentic Indian jewelry and create your own story with our exquisite collections.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button 
-              size="lg" 
-              className={`story-button ${theme === 'gold' ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-slate-600 hover:bg-slate-700 text-white'} px-8 py-3 text-lg`}
-            >
-              Explore Collections
-            </Button>
-            <Button 
-              size="lg" 
-              variant="outline"
-              className={`story-button ${theme === 'gold' ? 'border-amber-600 text-amber-600 hover:bg-amber-50' : 'border-slate-600 text-slate-600 hover:bg-slate-50'} px-8 py-3 text-lg`}
-            >
-              Contact Us
-            </Button>
-          </div>
-        </div>
-      </div>
+      {/* Call to Action removed per request */}
     </div>
   );
 };

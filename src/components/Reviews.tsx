@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useTheme } from '@/hooks/useTheme';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from './ui/card';
 import { Star } from 'lucide-react';
@@ -19,6 +20,7 @@ interface Review {
 
 const Reviews = () => {
   const [reviews, setReviews] = useState<Review[]>([]);
+  const { theme } = useTheme();
 
   useEffect(() => {
     fetchReviews();
@@ -82,45 +84,56 @@ const Reviews = () => {
     return null;
   }
 
+  const isSilver = theme === 'silver';
+
   return (
-    <section className="py-20 bg-gold-accent/30">
+    <section className={
+      `py-20 transition-colors ${isSilver ? 'silver-background-gradient-medium' : 'bg-gold-accent/30'}`
+    }>
       <div className="container mx-auto px-4">
         <div className="text-center mb-16">
-          <h2 className="text-4xl md:text-5xl font-playfair font-bold text-gold-text mb-4">
+          <h2 className={`text-4xl md:text-5xl font-playfair font-bold mb-4 ${isSilver ? 'text-slate-800' : 'text-gold-text'}`}>
             Customer Reviews
           </h2>
-          <p className="text-lg text-gold-text/80 max-w-2xl mx-auto">
+          <p className={`text-lg max-w-2xl mx-auto ${isSilver ? 'text-slate-600' : 'text-gold-text/80'}`}>
             See what our customers are saying about our jewelry
           </p>
         </div>
-        
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {reviews.map((review) => (
-            <Card key={review.id} className="border-gold/20 bg-background/95">
+            <Card
+              key={review.id}
+              className={
+                `${isSilver ? 'bg-white border-slate-200' : 'border-gold/20 bg-background/95'} shadow-sm`}
+            >
               <CardContent className="p-6">
                 <div className="flex items-center gap-1 mb-4">
                   {[...Array(5)].map((_, i) => (
                     <Star
                       key={i}
                       className={`h-5 w-5 ${
-                        i < review.rating ? 'text-yellow-500 fill-current' : 'text-gray-300'
+                        i < review.rating
+                          ? isSilver
+                            ? 'text-yellow-500 fill-current'
+                            : 'text-yellow-500 fill-current'
+                          : isSilver
+                            ? 'text-slate-300'
+                            : 'text-gray-300'
                       }`}
                     />
                   ))}
                 </div>
-                
-                <p className="text-gold-text/80 mb-4 leading-relaxed">
+                <p className={`${isSilver ? 'text-slate-700' : 'text-gold-text/80'} mb-4 leading-relaxed`}>
                   "{review.comment}"
                 </p>
-                
-                <div className="border-t border-gold/20 pt-4">
-                  <p className="font-semibold text-gold-text">
+                <div className={`pt-4 border-t ${isSilver ? 'border-slate-200' : 'border-gold/20'}`}>
+                  <p className={`font-semibold ${isSilver ? 'text-slate-800' : 'text-gold-text'}`}>
                     {review.profiles.display_name}
                   </p>
-                  <p className="text-sm text-gold-text/60">
+                  <p className={`text-sm ${isSilver ? 'text-slate-600' : 'text-gold-text/60'}`}>
                     {review.products.name} • {review.products.category}
                   </p>
-                  <p className="text-xs text-gold-text/50 mt-1">
+                  <p className={`text-xs mt-1 ${isSilver ? 'text-slate-500' : 'text-gold-text/50'}`}>
                     {new Date(review.created_at).toLocaleDateString('en-IN')}
                   </p>
                 </div>

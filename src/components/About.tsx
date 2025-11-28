@@ -52,7 +52,7 @@ const About = () => {
               that becomes part of your personal legacy.
             </p>
             <Button 
-              className="luxury-button px-8 py-3 text-lg"
+              className={`px-8 py-3 text-lg font-semibold rounded-lg transition-all duration-300 text-white hover:text-white ${theme === 'gold' ? 'bg-amber-600 hover:bg-amber-700 border-amber-700' : 'bg-slate-600 hover:bg-slate-700 border-slate-700'}`}
               onClick={() => navigate('/our-story')}
             >
               Discover Our Story

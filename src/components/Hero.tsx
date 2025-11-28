@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Star, TrendingUp, Sparkles, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from 'react-router-dom';
@@ -16,6 +16,7 @@ const Hero = () => {
   const { theme } = useTheme();
   const [metalRates, setMetalRates] = useState<MetalRate[]>([]);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   // Array of jewelry images for carousel - Gold and Silver focus
   const carouselImages = [
@@ -43,25 +44,67 @@ const Hero = () => {
 
   useEffect(() => {
     fetchMetalRates();
-    
+
+    // Subscribe to real-time pricing_settings updates for live rates
+    const channel = supabase
+      .channel('hero_pricing_changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pricing_settings' },
+        (payload) => {
+          if (payload.eventType === 'UPDATE' || payload.eventType === 'INSERT') {
+            const name = payload.new?.setting_name as string | undefined;
+            const value = payload.new?.setting_value as number | undefined;
+            if (!name || value == null) return;
+            if (name === 'gold_rate_per_gram' || name === 'silver_rate_per_gram') {
+              setMetalRates((prev) => {
+                const type = name.startsWith('gold') ? 'gold' : 'silver';
+                const other = prev.filter((r) => r.metal_type !== type);
+                return [...other, { metal_type: type, rate_per_gram: value }];
+              });
+            }
+          }
+          if (payload.eventType === 'DELETE') {
+            const name = (payload.old as any)?.setting_name as string | undefined;
+            if (name === 'gold_rate_per_gram' || name === 'silver_rate_per_gram') {
+              // On delete, refetch to remain consistent
+              fetchMetalRates();
+            }
+          }
+        }
+      )
+      .subscribe();
+
     // Auto-advance carousel every 4 seconds
     const interval = setInterval(() => {
-      setCurrentImageIndex((prevIndex) => 
-        (prevIndex + 1) % carouselImages.length
-      );
+      setCurrentImageIndex((prevIndex) => (prevIndex + 1) % carouselImages.length);
     }, 4000);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      channel.unsubscribe();
+    };
   }, [carouselImages.length]);
 
   const fetchMetalRates = async () => {
-    const { data } = await supabase
-      .from('metal_rates')
-      .select('metal_type, rate_per_gram')
-      .order('metal_type');
-    
+    // Read from pricing_settings to stay consistent with Admin updates
+    const { data, error } = await supabase
+      .from('pricing_settings')
+      .select('setting_name, setting_value')
+      .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram']);
+
+    if (error) {
+      console.error('Error fetching pricing settings for hero:', error);
+      return;
+    }
+
     if (data) {
-      setMetalRates(data);
+      const gold = data.find((d) => d.setting_name === 'gold_rate_per_gram')?.setting_value ?? 0;
+      const silver = data.find((d) => d.setting_name === 'silver_rate_per_gram')?.setting_value ?? 0;
+      setMetalRates([
+        { metal_type: 'gold', rate_per_gram: gold },
+        { metal_type: 'silver', rate_per_gram: silver },
+      ]);
     }
   };
 
@@ -77,8 +120,45 @@ const Hero = () => {
     );
   };
 
+  const handleMouseMove: React.MouseEventHandler<HTMLDivElement> = (e) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const px = (x / rect.width) * 100;
+    const py = (y / rect.height) * 100;
+    const rx = ((x - rect.width / 2) / rect.width) * 8; // rotate Y
+    const ry = -((y - rect.height / 2) / rect.height) * 8; // rotate X
+    const tx = ((x - rect.width / 2) / rect.width) * 12; // translate X px
+    const ty = ((y - rect.height / 2) / rect.height) * 12; // translate Y px
+    el.style.setProperty('--mx', `${px}%`);
+    el.style.setProperty('--my', `${py}%`);
+    el.style.setProperty('--rx', `${rx}deg`);
+    el.style.setProperty('--ry', `${ry}deg`);
+    el.style.setProperty('--tx', `${tx}px`);
+    el.style.setProperty('--ty', `${ty}px`);
+  };
+
+  const handleMouseLeave: React.MouseEventHandler<HTMLDivElement> = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.style.setProperty('--mx', `50%`);
+    el.style.setProperty('--my', `50%`);
+    el.style.setProperty('--rx', `0deg`);
+    el.style.setProperty('--ry', `0deg`);
+    el.style.setProperty('--tx', `0px`);
+    el.style.setProperty('--ty', `0px`);
+  };
+
   return (
-    <section id="home" className="hero-section relative min-h-screen pt-0 flex items-center justify-center overflow-hidden">
+    <section
+      id="home"
+      ref={containerRef}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      className="hero-section hero-interactive relative min-h-screen pt-0 flex items-center justify-center overflow-hidden"
+    >
       {/* Animated Background Shapes */}
       <div className="floating-shapes">
         <div className="shape"></div>
@@ -87,7 +167,7 @@ const Hero = () => {
         <div className="shape"></div>
       </div>
 
-      {/* Background with Enhanced Overlay */}
+      {/* Background with Enhanced Overlay + Live Spotlight */}
       <div className="absolute inset-0 z-0">
         <div className={`absolute inset-0 ${
           theme === 'gold' 
@@ -99,6 +179,7 @@ const Hero = () => {
             ? 'bg-gradient-to-br from-gold/10 via-transparent to-gold/5'
             : 'bg-gradient-to-br from-slate-400/10 via-transparent to-slate-400/5'
         }`}></div>
+        <div className="hero-spotlight absolute inset-0" />
       </div>
 
       {/* Hero Content */}
@@ -108,7 +189,7 @@ const Hero = () => {
           <div className="relative order-2 lg:order-1">
             <div className="relative overflow-hidden">
               {/* Main Carousel Container */}
-              <div className="relative w-full h-96 lg:h-[500px] rounded-2xl overflow-hidden shadow-2xl">
+              <div className="relative w-full h-96 lg:h-[500px] rounded-2xl overflow-hidden shadow-2xl tilt-3d">
                 {/* Carousel Images */}
                 <div 
                   className="flex transition-transform duration-500 ease-in-out h-full"
@@ -264,17 +345,16 @@ const Hero = () => {
             </div>
 
             {/* Enhanced Action Buttons */}
-            <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start items-center mb-8">
+            <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start items-center mb-8 cta-magnetic">
               <Button 
-                className={`creative-button text-white px-8 py-4 text-lg font-luxury rounded-full ${theme === 'gold' ? 'bg-amber-800 hover:bg-amber-900' : 'bg-slate-800 hover:bg-slate-900'}`}
+                className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} px-8 py-4 text-lg font-luxury rounded-full`}
                 onClick={() => navigate('/rings')}
               >
                 Explore Collection
                 <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
               <Button 
-                variant="outline" 
-                className={`border-2 px-8 py-4 text-lg font-luxury rounded-full backdrop-blur-sm ${theme === 'gold' ? 'border-amber-800 text-amber-900 hover:bg-amber-800 hover:text-white' : 'border-slate-800 text-slate-900 hover:bg-slate-800 hover:text-white'}`}
+                className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} px-8 py-4 text-lg font-luxury rounded-full`}
                 onClick={() => navigate('/our-story')}
               >
                 <Sparkles className="mr-2 h-5 w-5" />

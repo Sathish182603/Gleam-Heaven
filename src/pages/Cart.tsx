@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useCart } from '@/hooks/useCart';
@@ -16,13 +17,38 @@ const Cart = () => {
   const { theme } = useTheme();
   const { cartItems, cartCount, updateQuantity, removeFromCart, clearCart, loading } = useCart();
   const { toast } = useToast();
+  const [bulkRate, setBulkRate] = useState<number>(0);
+  const BULK_THRESHOLD = 200000; // as requested
 
-  const calculateTotal = () => {
+  useEffect(() => {
+    const fetchPricing = async () => {
+      const { data } = await supabase
+        .from('pricing_settings')
+        .select('setting_name, setting_value')
+        .in('setting_name', ['bulk_discount_rate']);
+      const rate = data?.find((d) => d.setting_name === 'bulk_discount_rate')?.setting_value as number | undefined;
+      setBulkRate(rate != null ? Number(rate) : 0);
+    };
+    fetchPricing();
+  }, []);
+
+  const subtotal = useMemo(() => {
     return cartItems.reduce((total, item) => {
       const itemPrice = item.products.price_per_gram * item.products.weight_grams;
-      return total + (itemPrice * item.quantity);
+      return total + itemPrice * item.quantity;
     }, 0);
-  };
+  }, [cartItems]);
+
+  const bulkDiscountAmount = useMemo(() => {
+    if (subtotal > BULK_THRESHOLD && bulkRate > 0) {
+      return (subtotal * bulkRate) / 100;
+    }
+    return 0;
+  }, [subtotal, bulkRate]);
+
+  const grandTotal = useMemo(() => {
+    return Math.max(subtotal - bulkDiscountAmount, 0);
+  }, [subtotal, bulkDiscountAmount]);
 
   const handleQuantityChange = (productId: string, newQuantity: number) => {
     if (newQuantity < 1) {
@@ -53,9 +79,9 @@ const Cart = () => {
               </p>
               <Button 
                 onClick={() => window.location.href = '/auth'}
-                className="bg-gold hover:bg-gold/90"
+                className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} h-9 px-4 py-1.5 text-sm`}
               >
-                Sign In
+                Sign In & Sign Up
               </Button>
             </CardContent>
           </Card>
@@ -132,11 +158,30 @@ const Cart = () => {
                     <CardContent className="p-6">
                       <div className="flex items-start gap-4">
                         {/* Product Image */}
-                        <div className={`w-20 h-20 ${theme === 'gold' ? 'bg-gold-accent' : 'bg-slate-100'} rounded-lg flex items-center justify-center flex-shrink-0`}>
-                          <div className={`text-2xl ${theme === 'gold' ? 'text-gold-text' : 'text-slate-600'}`}>
-                            {item.products.category === 'rings' ? '💍' : 
-                             item.products.category === 'necklaces' ? '📿' : '👂'}
-                          </div>
+                        <div className={`w-20 h-20 ${theme === 'gold' ? 'bg-gold-accent' : 'bg-slate-100'} rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden`}>
+                          {item.products.image_url ? (
+                            <>
+                              <img
+                                src={item.products.image_url}
+                                alt={item.products.name}
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                  const fallback = (e.currentTarget.nextElementSibling as HTMLElement | null);
+                                  if (fallback) fallback.classList.remove('hidden');
+                                }}
+                              />
+                              <div className={`hidden text-2xl ${theme === 'gold' ? 'text-gold-text' : 'text-slate-600'}`}>
+                                {item.products.category === 'rings' ? '💍' :
+                                 item.products.category === 'necklaces' ? '📿' : '👂'}
+                              </div>
+                            </>
+                          ) : (
+                            <div className={`text-2xl ${theme === 'gold' ? 'text-gold-text' : 'text-slate-600'}`}>
+                              {item.products.category === 'rings' ? '💍' :
+                               item.products.category === 'necklaces' ? '📿' : '👂'}
+                            </div>
+                          )}
                         </div>
 
                         {/* Product Details */}
@@ -219,59 +264,36 @@ const Cart = () => {
                   </Card>
                 ))}
               </div>
-
               {/* Order Summary */}
               <div className="lg:col-span-1">
-                <Card className="sticky top-4">
+                <Card className={`${theme === 'gold' ? 'border-gold/20 bg-background/95' : 'border-slate-200 bg-white'}`}>
                   <CardHeader>
-                    <CardTitle className={`${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
-                      Order Summary
-                    </CardTitle>
+                    <CardTitle>Order Summary</CardTitle>
+                    <CardDescription>Review your total and savings</CardDescription>
                   </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="flex justify-between">
-                      <span className={theme === 'gold' ? 'text-gold-text/70' : 'text-slate-600'}>
-                        Subtotal ({cartCount} items)
-                      </span>
-                      <span className={`font-semibold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
-                        ₹{calculateTotal().toLocaleString('en-IN')}
+                  <CardContent className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Subtotal</span>
+                      <span className="font-medium">₹{subtotal.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Bulk Discount</span>
+                      <span className={`${bulkDiscountAmount > 0 ? 'text-green-600 font-medium' : 'text-slate-400'}`}>
+                        {bulkDiscountAmount > 0 ? `-₹${bulkDiscountAmount.toLocaleString('en-IN')} (${bulkRate}%)` : '—'}
                       </span>
                     </div>
-                    
-                    <div className="flex justify-between">
-                      <span className={theme === 'gold' ? 'text-gold-text/70' : 'text-slate-600'}>
-                        Shipping
-                      </span>
-                      <span className={`font-semibold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
-                        Free
-                      </span>
-                    </div>
-                    
                     <Separator />
-                    
-                    <div className="flex justify-between text-lg">
-                      <span className={`font-bold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
-                        Total
-                      </span>
-                      <span className={`font-bold ${theme === 'gold' ? 'text-gold-text' : 'text-slate-800'}`}>
-                        ₹{calculateTotal().toLocaleString('en-IN')}
-                      </span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-lg font-semibold">Total</span>
+                      <span className="text-2xl font-bold">₹{grandTotal.toLocaleString('en-IN')}</span>
                     </div>
-                    
-                    <Button 
-                      onClick={handleCheckout}
-                      className="w-full bg-gold hover:bg-gold/90 text-white py-6 text-lg"
-                    >
-                      <ShoppingBag className="mr-2 h-5 w-5" />
+                    {subtotal <= BULK_THRESHOLD && (
+                      <p className="text-xs text-slate-500">
+                        Spend more than ₹{BULK_THRESHOLD.toLocaleString('en-IN')} to unlock a bulk order discount{bulkRate > 0 ? ` of ${bulkRate}%` : ''}.
+                      </p>
+                    )}
+                    <Button onClick={handleCheckout} className="w-full mt-2">
                       Proceed to Checkout
-                    </Button>
-                    
-                    <Button 
-                      onClick={clearCart}
-                      variant="outline"
-                      className="w-full"
-                    >
-                      Clear Cart
                     </Button>
                   </CardContent>
                 </Card>

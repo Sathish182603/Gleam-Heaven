@@ -12,6 +12,7 @@ import Profile from "./pages/Profile";
 import Rings from "./pages/Rings";
 import Necklaces from "./pages/Necklaces";
 import Earrings from "./pages/Earrings";
+import ProductDetail from "./pages/ProductDetail";
 import Admin from "./pages/Admin";
 import AdminSetup from "./pages/AdminSetup";
 import AdminManagement from "./pages/AdminManagement";
@@ -37,7 +38,7 @@ const App = () => {
         <CartProvider>
           <QueryClientProvider client={queryClient}>
             <TooltipProvider>
-              <BrowserRouter>
+              <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                 <Routes>
                   <Route path="/" element={<Layout />}>
                     <Route index element={<Index />} />
@@ -46,6 +47,7 @@ const App = () => {
                     <Route path="rings" element={<Rings />} />
                     <Route path="necklaces" element={<Necklaces />} />
                     <Route path="earrings" element={<Earrings />} />
+                    <Route path="product/:id" element={<ProductDetail />} />
                     <Route path="admin" element={<Admin />} />
                     <Route path="admin-setup" element={<AdminSetup />} />
                     <Route path="admin-management" element={<AdminManagement />} />

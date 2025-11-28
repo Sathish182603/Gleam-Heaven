@@ -213,6 +213,7 @@ export type Database = {
           budget_range: string | null
           description: string
           special_requirements: string | null
+          reference_photo_urls: Json | null
           contact_phone: string | null
           preferred_contact_time: string | null
           status: string
@@ -230,6 +231,7 @@ export type Database = {
           budget_range?: string | null
           description: string
           special_requirements?: string | null
+          reference_photo_urls?: Json | null
           contact_phone?: string | null
           preferred_contact_time?: string | null
           status?: string
@@ -247,6 +249,7 @@ export type Database = {
           budget_range?: string | null
           description?: string
           special_requirements?: string | null
+          reference_photo_urls?: Json | null
           contact_phone?: string | null
           preferred_contact_time?: string | null
           status?: string
@@ -265,6 +268,39 @@ export type Database = {
             referencedColumns: ["id"]
           }
         ]
+      }
+      pricing_settings: {
+        Row: {
+          id: string
+          setting_name: string
+          setting_value: number
+          setting_type: string
+          description: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          setting_name: string
+          setting_value: number
+          setting_type: string
+          description?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          setting_name?: string
+          setting_value?: number
+          setting_type?: string
+          description?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
     }
     Views: {

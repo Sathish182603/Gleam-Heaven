@@ -106,7 +106,7 @@ const Navigation = () => {
                   { to: '/rings', label: 'Rings', icon: '💍' },
                   { to: '/necklaces', label: 'Necklaces', icon: '📿' },
                   { to: '/earrings', label: 'Earrings', icon: '👂' },
-                  { to: '/our-story', label: 'Our_Story', icon: '' }
+                  { to: '/our-story', label: 'About_Us', icon: '' }
                 ].map((item, index) => (
                   <Link
                     key={item.to}
@@ -202,28 +202,26 @@ const Navigation = () => {
               variant="ghost" 
               size="icon"
               onClick={() => navigate('/cart')}
-              className={`group relative overflow-hidden p-3 rounded-full transition-all duration-300 hover:scale-110 ${
+              aria-label="Open cart"
+              className={`group relative overflow-hidden p-0 rounded-full transition-all duration-300 hover:scale-110 inline-flex items-center justify-center ${
                 theme === 'gold'
                   ? 'text-amber-700 hover:bg-gradient-to-r hover:from-emerald-100 hover:to-green-100 hover:shadow-md'
                   : 'text-slate-700 hover:bg-gradient-to-r hover:from-slate-100 hover:to-gray-100 hover:shadow-md'
               }`}
             >
-              <ShoppingBag className="h-5 w-5 group-hover:animate-bounce" style={{ animationDuration: '0.6s' }} />
-              {cartCount > 0 && (
-                <Badge className={`absolute -top-1 -right-1 h-5 w-5 text-xs animate-pulse ${
-                  theme === 'gold'
-                    ? 'bg-gradient-to-r from-red-500 to-pink-500'
-                    : 'bg-gradient-to-r from-slate-600 to-gray-600'
-                } text-white shadow-lg`}>
-                  {cartCount}
-                </Badge>
-              )}
-              
-              {/* Shopping sparkle */}
-              <span className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                <span className={`text-xs ${
-                  theme === 'gold' ? 'text-emerald-500' : 'text-slate-500'
-                }`}></span>
+              <span className="relative inline-flex items-center justify-center h-10 w-10">
+                <ShoppingBag className="h-5 w-5 group-hover:animate-bounce" style={{ animationDuration: '0.6s' }} />
+                {cartCount > 0 && (
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full text-[10px] font-extrabold leading-none ring-2 shadow ${
+                      theme === 'gold'
+                        ? 'bg-amber-600 text-white ring-amber-200/80'
+                        : 'bg-sky-500 text-white ring-sky-200/80'
+                    }`}
+                  >
+                    {cartCount}
+                  </span>
+                )}
               </span>
             </Button>
 
@@ -287,16 +285,11 @@ const Navigation = () => {
             ) : (
               <Button
                 onClick={() => navigate('/auth')}
-                className={`group relative overflow-hidden px-4 py-2 rounded-full font-medium transition-all duration-300 hover:scale-105 shadow-md ${
-                  theme === 'gold'
-                    ? 'bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-700 hover:to-yellow-700'
-                    : 'bg-gradient-to-r from-slate-600 to-gray-600 hover:from-slate-700 hover:to-gray-700'
-                } text-white hover:shadow-lg`}
+                className={`${theme === 'gold' ? 'luxury-button' : 'luxury-button-silver'} h-9 px-4 py-1.5 text-sm`}
               >
-                <span className="relative z-10 flex items-center space-x-1">
-                  <span>Sign In</span>
-                  <span>Sign In</span>
-                  <span className="group-hover:scale-110 transition-transform duration-300">→</span>
+                <span className="relative z-10 flex items-center gap-2">
+                  <span>Sign In & Sign Up</span>
+                  <span className="transition-transform duration-300">→</span>
                 </span>
               </Button>
             )}

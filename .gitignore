@@ -1,3 +1,40 @@
+# Dependencies
+node_modules/
+
+# Builds
+dist/
+build/
+.next/
+out/
+
+# Env and logs
+.env
+.env.local
+*.log
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Cache
+.turbo/
+.parcel-cache/
+.cache/
+
+# Media and large binaries
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# Office docs
+*.docx
+*.pptx
+*.xlsx
 # Logs
 logs
 *.log
