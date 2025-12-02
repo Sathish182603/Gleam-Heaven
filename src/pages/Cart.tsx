@@ -289,9 +289,9 @@ const Cart = () => {
                       <span className="text-lg font-semibold">Total</span>
                       <span className="text-2xl font-bold">₹{grandTotal.toLocaleString('en-IN')}</span>
                     </div>
-                    {subtotal <= BULK_THRESHOLD && (
+                    {bulkThreshold > 0 && subtotal <= bulkThreshold && (
                       <p className="text-xs text-slate-500">
-                        Spend more than ₹{BULK_THRESHOLD.toLocaleString('en-IN')} to unlock a bulk order discount{bulkRate > 0 ? ` of ${bulkRate}%` : ''}.
+                        Spend more than ₹{bulkThreshold.toLocaleString('en-IN')} to unlock a bulk order discount{bulkRate > 0 ? ` of ${bulkRate}%` : ''}.
                       </p>
                     )}
                     <Button onClick={handleCheckout} className="w-full mt-2">
