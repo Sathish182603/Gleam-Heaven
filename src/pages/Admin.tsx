@@ -977,7 +977,7 @@ Check the console now for the complete SQL script!`);
             description: 'Regular discount percentage applied to all products',
             is_active: true,
             updated_at: new Date().toISOString()
-          });
+          }, { onConflict: 'setting_name' });
           
         if (regularError) throw regularError;
         updatedSettings++;
@@ -993,7 +993,7 @@ Check the console now for the complete SQL script!`);
             description: 'Special discount percentage for promotional offers',
             is_active: true,
             updated_at: new Date().toISOString()
-          });
+          }, { onConflict: 'setting_name' });
           
         if (specialError) throw specialError;
         updatedSettings++;
@@ -1009,7 +1009,7 @@ Check the console now for the complete SQL script!`);
             description: 'Bulk order discount percentage',
             is_active: true,
             updated_at: new Date().toISOString()
-          });
+          }, { onConflict: 'setting_name' });
         if (bulkRateError) throw bulkRateError;
         updatedSettings++;
       }
@@ -1024,7 +1024,7 @@ Check the console now for the complete SQL script!`);
             description: 'Minimum order value for bulk discount eligibility',
             is_active: true,
             updated_at: new Date().toISOString()
-          });
+          }, { onConflict: 'setting_name' });
         if (bulkThresholdError) throw bulkThresholdError;
         updatedSettings++;
       }
