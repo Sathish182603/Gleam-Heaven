@@ -79,7 +79,7 @@ const Admin = () => {
   const [loading, setLoading] = useState(true);
   const [metalRates, setMetalRates] = useState<MetalRate[]>([]);
   const [newRates, setNewRates] = useState({ gold: '', silver: '' });
-  const [discountRates, setDiscountRates] = useState({ regular: '', special: '' });
+  const [discountRates, setDiscountRates] = useState({ regular: '', special: '', bulkRate: '', bulkThreshold: '' });
   
   // Product management state
   const [products, setProducts] = useState<Product[]>([]);
@@ -205,7 +205,14 @@ const Admin = () => {
     const { data } = await supabase
       .from('pricing_settings')
       .select('*')
-      .in('setting_name', ['gold_rate_per_gram', 'silver_rate_per_gram', 'regular_discount_rate', 'special_discount_rate'])
+      .in('setting_name', [
+        'gold_rate_per_gram',
+        'silver_rate_per_gram',
+        'regular_discount_rate',
+        'special_discount_rate',
+        'bulk_discount_rate',
+        'bulk_discount_threshold'
+      ])
       .order('setting_name');
     
     if (data) {
@@ -226,6 +233,8 @@ const Admin = () => {
       // Load discount rates
       const regularDiscountSetting = data.find(setting => setting.setting_name === 'regular_discount_rate');
       const specialDiscountSetting = data.find(setting => setting.setting_name === 'special_discount_rate');
+      const bulkRateSetting = data.find(setting => setting.setting_name === 'bulk_discount_rate');
+      const bulkThresholdSetting = data.find(setting => setting.setting_name === 'bulk_discount_threshold');
       
       setNewRates({
         gold: goldRate?.rate_per_gram.toString() || '',
@@ -235,6 +244,8 @@ const Admin = () => {
       setDiscountRates({
         regular: regularDiscountSetting?.setting_value.toString() || '',
         special: specialDiscountSetting?.setting_value.toString() || '',
+        bulkRate: bulkRateSetting?.setting_value.toString() || '',
+        bulkThreshold: bulkThresholdSetting?.setting_value.toString() || '',
       });
     }
   };
@@ -987,15 +998,45 @@ Check the console now for the complete SQL script!`);
         if (specialError) throw specialError;
         updatedSettings++;
       }
+
+      if (discountRates.bulkRate) {
+        const { error: bulkRateError } = await supabase
+          .from('pricing_settings')
+          .upsert({
+            setting_name: 'bulk_discount_rate',
+            setting_value: parseFloat(discountRates.bulkRate),
+            setting_type: 'percentage',
+            description: 'Bulk order discount percentage',
+            is_active: true,
+            updated_at: new Date().toISOString()
+          });
+        if (bulkRateError) throw bulkRateError;
+        updatedSettings++;
+      }
+
+      if (discountRates.bulkThreshold) {
+        const { error: bulkThresholdError } = await supabase
+          .from('pricing_settings')
+          .upsert({
+            setting_name: 'bulk_discount_threshold',
+            setting_value: parseFloat(discountRates.bulkThreshold),
+            setting_type: 'flat_rate',
+            description: 'Minimum order value for bulk discount eligibility',
+            is_active: true,
+            updated_at: new Date().toISOString()
+          });
+        if (bulkThresholdError) throw bulkThresholdError;
+        updatedSettings++;
+      }
       
       toast({
         title: "🏷️ Discount Rates Updated!",
-        description: `Successfully updated ${updatedSettings} discount settings. Regular: ${discountRates.regular || 0}%, Special: ${discountRates.special || 0}%. Check collections to see discounted prices!`,
+        description: `Updated ${updatedSettings} settings. Regular: ${discountRates.regular || 0}%, Special: ${discountRates.special || 0}%, Bulk: ${discountRates.bulkRate || 0}% (Threshold ₹${discountRates.bulkThreshold || 0}). Home page pricing now reflects changes.`,
         duration: 8000,
       });
       
       // Reset form and refresh data
-      setDiscountRates({ regular: '', special: '' });
+      setDiscountRates({ regular: '', special: '', bulkRate: '', bulkThreshold: '' });
       await fetchMetalRates();
       
     } catch (error) {
@@ -2089,12 +2130,48 @@ Check the console now for the complete SQL script!`);
                       />
                       <p className="text-xs text-red-600">Additional promotional discount for special offers</p>
                     </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="bulk-threshold" className="text-green-800">
+                        Bulk Discount Threshold (₹)
+                      </Label>
+                      <Input
+                        id="bulk-threshold"
+                        type="number"
+                        placeholder="Enter minimum order value for bulk discount"
+                        value={discountRates.bulkThreshold}
+                        onChange={(e) => setDiscountRates(prev => ({ ...prev, bulkThreshold: e.target.value }))}
+                        step="100"
+                        min="0"
+                      />
+                      <p className="text-xs text-green-600">Orders above this value qualify for bulk discount</p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="bulk-rate" className="text-green-800">
+                        Bulk Discount Rate (%)
+                      </Label>
+                      <Input
+                        id="bulk-rate"
+                        type="number"
+                        placeholder="Enter bulk discount percentage"
+                        value={discountRates.bulkRate}
+                        onChange={(e) => setDiscountRates(prev => ({ ...prev, bulkRate: e.target.value }))}
+                        step="0.1"
+                        min="0"
+                        max="100"
+                      />
+                      <p className="text-xs text-green-600">Applied when order value exceeds threshold</p>
+                    </div>
                   </div>
                   
                   <Button 
                     onClick={updateDiscountRates} 
                     className="w-full text-white bg-green-500 hover:bg-green-600"
-                    disabled={!discountRates.regular && !discountRates.special}
+                    disabled={
+                      !discountRates.regular &&
+                      !discountRates.special &&
+                      !discountRates.bulkRate &&
+                      !discountRates.bulkThreshold
+                    }
                   >
                     Update Discount Rates
                   </Button>

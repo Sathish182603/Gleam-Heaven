@@ -18,16 +18,18 @@ const Cart = () => {
   const { cartItems, cartCount, updateQuantity, removeFromCart, clearCart, loading } = useCart();
   const { toast } = useToast();
   const [bulkRate, setBulkRate] = useState<number>(0);
-  const BULK_THRESHOLD = 200000; // as requested
+  const [bulkThreshold, setBulkThreshold] = useState<number>(0);
 
   useEffect(() => {
     const fetchPricing = async () => {
       const { data } = await supabase
         .from('pricing_settings')
         .select('setting_name, setting_value')
-        .in('setting_name', ['bulk_discount_rate']);
+        .in('setting_name', ['bulk_discount_rate', 'bulk_discount_threshold']);
       const rate = data?.find((d) => d.setting_name === 'bulk_discount_rate')?.setting_value as number | undefined;
+      const threshold = data?.find((d) => d.setting_name === 'bulk_discount_threshold')?.setting_value as number | undefined;
       setBulkRate(rate != null ? Number(rate) : 0);
+      setBulkThreshold(threshold != null ? Number(threshold) : 0);
     };
     fetchPricing();
   }, []);
@@ -40,11 +42,11 @@ const Cart = () => {
   }, [cartItems]);
 
   const bulkDiscountAmount = useMemo(() => {
-    if (subtotal > BULK_THRESHOLD && bulkRate > 0) {
+    if (bulkThreshold > 0 && subtotal > bulkThreshold && bulkRate > 0) {
       return (subtotal * bulkRate) / 100;
     }
     return 0;
-  }, [subtotal, bulkRate]);
+  }, [subtotal, bulkRate, bulkThreshold]);
 
   const grandTotal = useMemo(() => {
     return Math.max(subtotal - bulkDiscountAmount, 0);
