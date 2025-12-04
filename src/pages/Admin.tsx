@@ -2559,18 +2559,7 @@ Check the console now for the complete SQL script!`);
                               >
                                 🎉 Complete
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => openPhotoPreview(request)}
-                                className={`${
-                                  theme === 'gold'
-                                    ? 'border-amber-400 text-amber-700 hover:bg-amber-50'
-                                    : 'border-slate-400 text-slate-700 hover:bg-slate-50'
-                                }`}
-                              >
-                                <ImageIcon className="h-3 w-3 mr-1" /> Photo
-                              </Button>
+                              {/* Photo button removed per request; thumbnails inline above suffice */}
                               <Button
                                 size="sm"
                                 variant="destructive"
